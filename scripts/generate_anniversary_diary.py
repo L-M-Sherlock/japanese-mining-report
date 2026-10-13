@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import html
 import importlib.util
+import inspect
 import json
 import re
 import shutil
@@ -37,7 +38,7 @@ from scripts.visualize_lapis_sources import (
     register_unicase,
     strip_misc_html,
 )
-from scripts.book_media import audiobook_evidence, load_audiobook_names
+from scripts.book_media import audiobook_evidence, default_books_dir, load_audiobook_names
 
 
 TIME_ZONE = ZoneInfo("Asia/Shanghai")
@@ -47,7 +48,7 @@ DEFAULT_ANKI_DB = Path(
     "/Users/jarrettye/Library/Application Support/Anki2/JarrettYe/collection.anki2"
 )
 DEFAULT_BACKUPS_DIR = DEFAULT_ANKI_DB.parent / "backups"
-DEFAULT_BOOKS_DIR = Path("/Users/jarrettye/Library/Application Support/Books")
+DEFAULT_BOOKS_DIR = default_books_dir()
 DEFAULT_READING_SCRIPT = Path(
     "/Users/jarrettye/Codes/japanese-reading-stats/scripts/visualize_books.py"
 )
@@ -809,7 +810,11 @@ def load_reading_days(
     books_dir: Path, reading_script: Path, start: date, end: date
 ) -> tuple[dict[date, list[dict[str, Any]]], dict[str, Any]]:
     module = import_reading_module(reading_script)
-    library = module.load_library(books_dir, TIME_ZONE)
+    # Session-format libraries otherwise default to Hoshi's 05:00 rollover.
+    # The learning diary and time trend use Shanghai calendar days instead.
+    parameters = inspect.signature(module.load_library).parameters
+    options = {"day_start_hour": 0} if "day_start_hour" in parameters else {}
+    library = module.load_library(books_dir, TIME_ZONE, **options)
     evidence = {book.id: audiobook_evidence(book.folder_path) for book in library.books}
     nested: dict[date, dict[tuple[str, str], dict[str, float]]] = defaultdict(
         lambda: defaultdict(lambda: {"seconds": 0.0, "characters": 0.0})

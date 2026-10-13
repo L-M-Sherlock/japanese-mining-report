@@ -11,6 +11,13 @@ from collections import defaultdict
 from pathlib import Path
 
 
+def default_books_dir() -> Path:
+    """Prefer the current Hoshi library, with the legacy location as a fallback."""
+    support = Path.home() / "Library/Application Support"
+    current = support / "de.manhhao.hoshi/Books"
+    return current if current.is_dir() else support / "Books"
+
+
 def normalized_book_name(value: str) -> str:
     return unicodedata.normalize("NFC", value).strip().casefold()
 
@@ -35,6 +42,17 @@ def audiobook_evidence(book_dir: Path) -> dict:
     alignment = read_object(match_path)
     bookmark = playback.get("audioBookmark")
     audio_bound = isinstance(bookmark, str) and bool(bookmark.strip())
+    audio_path = playback.get("audioPath")
+    path_bound = isinstance(audio_path, str) and bool(audio_path.strip())
+    position, rate = playback.get("lastPosition"), playback.get("rate")
+    # The current app imports playback state without macOS security bookmarks.
+    # A persisted non-zero position plus valid alignment is association evidence,
+    # not a measurement of elapsed listening time.
+    imported_playback = (
+        "audioBookmark" not in playback and "modified" in playback
+        and type(position) in (int, float) and math.isfinite(position) and position > 0
+        and type(rate) in (int, float) and math.isfinite(rate) and rate > 0
+    )
     matches = alignment.get("matches", [])
     valid_count = 0
     for item in matches if isinstance(matches, list) else []:
@@ -44,13 +62,15 @@ def audiobook_evidence(book_dir: Path) -> dict:
         if (type(start) in (int, float) and type(end) in (int, float)
                 and math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
             valid_count += 1
-    status = "confirmed" if audio_bound and valid_count else (
+    status = "confirmed" if (audio_bound or path_bound or imported_playback) and valid_count else (
         "incomplete" if playback_path.exists() or match_path.exists() else "no_markers"
     )
     return {
         "category": "audiobook" if status == "confirmed" else "novel",
         "status": status,
         "audioBound": audio_bound,
+        "audioPathBound": path_bound,
+        "importedPlayback": imported_playback,
         "validMatches": valid_count,
     }
 

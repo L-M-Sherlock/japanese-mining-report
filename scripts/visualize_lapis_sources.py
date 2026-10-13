@@ -18,9 +18,9 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 if __package__:
-    from .book_media import is_audiobook_source, load_audiobook_names
+    from .book_media import default_books_dir, is_audiobook_source, load_audiobook_names
 else:
-    from book_media import is_audiobook_source, load_audiobook_names
+    from book_media import default_books_dir, is_audiobook_source, load_audiobook_names
 
 
 BR_RE = re.compile(r"<br\s*/?>", flags=re.IGNORECASE)
@@ -741,7 +741,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--books-dir", type=Path,
-        default=Path.home() / "Library/Application Support/Books",
+        default=default_books_dir(),
         help="Hoshi Reader library used to recognize audio-associated book sources.",
     )
     parser.add_argument(

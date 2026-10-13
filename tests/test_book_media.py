@@ -65,6 +65,27 @@ class BookMediaTests(unittest.TestCase):
             self.assertNotIn("同じ題名", names)
             self.assertIn("audio-edition", names)
 
+    def test_current_audio_path_and_migrated_playback_identify_audio_books(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            write_json(folder, "sasayaki_match.json", {"matches": [{"startTime": 1, "endTime": 2}]})
+            write_json(folder, "sasayaki_playback.json", {"audioPath": "/example/book.m4b"})
+            self.assertEqual(audiobook_evidence(folder)["category"], "audiobook")
+            write_json(folder, "sasayaki_playback.json", {"lastPosition": 100, "rate": 1.2, "modified": 0})
+            self.assertEqual(audiobook_evidence(folder)["category"], "audiobook")
+            write_json(folder, "sasayaki_playback.json", {"lastPosition": 0, "rate": 1.2, "modified": 0})
+            self.assertEqual(audiobook_evidence(folder)["status"], "incomplete")
+
+    def test_current_reader_uses_calendar_day_not_default_rollover(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            calls = []
+            def load_library(*args, day_start_hour=5):
+                calls.append(day_start_hour)
+                return SimpleNamespace(books=[], stats=[])
+            with patch("scripts.generate_anniversary_diary.import_reading_module", return_value=SimpleNamespace(load_library=load_library)):
+                load_reading_days(Path(temporary), Path("unused.py"), date(2026, 10, 1), date(2026, 10, 12))
+            self.assertEqual(calls, [0])
+
     def test_time_split_conserves_total_and_ignores_playback_position(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
