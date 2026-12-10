@@ -15,7 +15,10 @@ def default_books_dir() -> Path:
     """Prefer the current Hoshi library, with the legacy location as a fallback."""
     support = Path.home() / "Library/Application Support"
     current = support / "de.manhhao.hoshi/Books"
-    return current if current.is_dir() else support / "Books"
+    try:
+        return current if current.is_dir() else support / "Books"
+    except OSError:
+        return current
 
 
 def normalized_book_name(value: str) -> str:

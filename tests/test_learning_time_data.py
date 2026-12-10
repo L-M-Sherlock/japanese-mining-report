@@ -1,7 +1,9 @@
 from datetime import date, timedelta
+import json
+import re
 import unittest
 
-from scripts.generate_learning_time_data import SERIES, summarize_daily
+from scripts.generate_learning_time_data import SERIES, render_trend_html, summarize_daily
 
 
 class StudyTimeAggregationTests(unittest.TestCase):
@@ -35,6 +37,26 @@ class StudyTimeAggregationTests(unittest.TestCase):
             for i in range(1, len(result["cumulativeHours"])):
                 increment = result["cumulativeHours"][i][key] - result["cumulativeHours"][i - 1][key]
                 self.assertAlmostEqual(increment * 3600, rows[i - 1][key])
+
+    def test_render_trend_html_embeds_exact_data_and_summary(self):
+        start = date(2025, 8, 29)
+        rows = [
+            {"d": (start + timedelta(days=i)).isoformat(),
+             "a": 3600.0, "j": 600.0, "n": 1200.0, "r": 1800.0, "b": 300.0}
+            for i in range(10)
+        ]
+        summary = summarize_daily(rows)
+        payload = {"start": rows[0]["d"], "end": rows[-1]["d"], "dayCount": len(rows), **summary}
+        rendered = render_trend_html(payload)
+        self.assertTrue(rendered.startswith("<!doctype html>"))
+        self.assertIn("2025-08-29—2025-09-07 · 共 10 天 · 每周日均分钟（末周 3 天）", rendered)
+        self.assertIn(f"截至 2025-09-07 累计 {summary['totalHours']:.1f} 小时", rendered)
+        weekly_match = re.search(r"const weeklyInput = (\[.*?\]);", rendered)
+        cumulative_match = re.search(r"const cumulativeInput = (\[.*?\]);", rendered)
+        self.assertIsNotNone(weekly_match)
+        self.assertIsNotNone(cumulative_match)
+        self.assertEqual(json.loads(weekly_match.group(1)), summary["weeklyMinutesPerDay"])
+        self.assertEqual(json.loads(cumulative_match.group(1)), summary["cumulativeHours"])
 
 
 if __name__ == "__main__":

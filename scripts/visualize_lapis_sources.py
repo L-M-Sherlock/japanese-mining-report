@@ -819,6 +819,15 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--trend-output",
+        type=Path,
+        default=None,
+        help=(
+            "Optional all-time learning trend HTML to include when publishing "
+            "with --publish-pages."
+        ),
+    )
+    parser.add_argument(
         "--before-date",
         default="",
         help=(
@@ -927,8 +936,28 @@ def validate_pages_branch_name(branch: str, *, repo_dir: Path | None = None) -> 
     return branch
 
 
-def render_pages_index(profile_name: str) -> str:
+TREND_REPORT_FILENAME = "japanese_learning_all_time_trend.html"
+PUBLISHED_REPORT_FILENAMES = (
+    "lapis_source_report.html",
+    "lapis_mining_timeline_report.html",
+    TREND_REPORT_FILENAME,
+)
+
+
+def render_pages_index(
+    profile_name: str,
+    *,
+    include_trend_report: bool = False,
+    include_mining_reports: bool = True,
+) -> str:
     title = html.escape(f"Japanese Mining Report - {profile_name}")
+    links = []
+    if include_mining_reports:
+        links.append('<a href="lapis_mining_timeline_report.html">Timeline report</a>')
+        links.append('<a href="lapis_source_report.html">Source report</a>')
+    if include_trend_report:
+        links.append(f'<a href="{TREND_REPORT_FILENAME}">Learning time trend</a>')
+    nav_links = "\n      ".join(links)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -942,8 +971,7 @@ def render_pages_index(profile_name: str) -> str:
     <h1>{title}</h1>
     <p>Choose a generated report for this Anki profile.</p>
     <nav>
-      <a href="lapis_mining_timeline_report.html">Timeline report</a>
-      <a href="lapis_source_report.html">Source report</a>
+      {nav_links}
     </nav>
   </main>
 </body>
@@ -963,18 +991,23 @@ def clear_publish_worktree(worktree: Path) -> None:
 
 def publish_reports_to_pages(
     *,
-    source_report: Path,
-    timeline_report: Path,
+    source_report: Path | None = None,
+    timeline_report: Path | None = None,
+    trend_report: Path | None = None,
     db_path: Path,
     remote: str = "origin",
     branch_prefix: str = "reports/",
     profile_name: str = "",
     repo_dir: Path | None = None,
 ) -> str:
-    if not source_report.exists():
+    if source_report is None and timeline_report is None and trend_report is None:
+        raise SystemExit("At least one report file is required to publish.")
+    if source_report is not None and not source_report.exists():
         raise SystemExit(f"Source report does not exist: {source_report}")
-    if not timeline_report.exists():
+    if timeline_report is not None and not timeline_report.exists():
         raise SystemExit(f"Timeline report does not exist: {timeline_report}")
+    if trend_report is not None and not trend_report.exists():
+        raise SystemExit(f"Trend report does not exist: {trend_report}")
 
     repo_dir = (repo_dir or Path.cwd()).resolve()
     profile = profile_name.strip() or infer_profile_name_from_db(db_path)
@@ -1012,13 +1045,37 @@ def publish_reports_to_pages(
         else:
             run_git(["checkout", "--orphan", branch], cwd=publish_dir)
 
+        preserved: dict[str, bytes] = {}
+        for filename in PUBLISHED_REPORT_FILENAMES:
+            existing = publish_dir / filename
+            if existing.is_file():
+                preserved[filename] = existing.read_bytes()
+
         clear_publish_worktree(publish_dir)
-        (publish_dir / "index.html").write_text(
-            render_pages_index(profile), encoding="utf-8"
+        updates = {
+            "lapis_source_report.html": source_report,
+            "lapis_mining_timeline_report.html": timeline_report,
+            TREND_REPORT_FILENAME: trend_report,
+        }
+        for filename, report_path in updates.items():
+            target = publish_dir / filename
+            if report_path is not None:
+                shutil.copy2(report_path, target)
+            elif filename in preserved:
+                target.write_bytes(preserved[filename])
+
+        include_mining_reports = (
+            (publish_dir / "lapis_source_report.html").is_file()
+            and (publish_dir / "lapis_mining_timeline_report.html").is_file()
         )
-        shutil.copy2(source_report, publish_dir / "lapis_source_report.html")
-        shutil.copy2(
-            timeline_report, publish_dir / "lapis_mining_timeline_report.html"
+        include_trend_report = (publish_dir / TREND_REPORT_FILENAME).is_file()
+        (publish_dir / "index.html").write_text(
+            render_pages_index(
+                profile,
+                include_trend_report=include_trend_report,
+                include_mining_reports=include_mining_reports,
+            ),
+            encoding="utf-8",
         )
 
         if git_output(["status", "--porcelain"], cwd=publish_dir):
@@ -2630,6 +2687,7 @@ def main() -> int:
         branch = publish_reports_to_pages(
             source_report=output_path,
             timeline_report=timeline_output_path,
+            trend_report=args.trend_output.resolve() if args.trend_output else None,
             db_path=db_path,
             remote=args.pages_remote,
             branch_prefix=args.pages_branch_prefix,

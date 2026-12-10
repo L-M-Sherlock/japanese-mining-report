@@ -348,6 +348,70 @@ class PublishPagesTests(unittest.TestCase):
             )
             self.assertIn("Timeline report", index_html)
             self.assertIn("Source report", index_html)
+            self.assertNotIn("Learning time trend", index_html)
+
+            trend_report = root / "japanese_learning_all_time_trend.html"
+            trend_report.write_text("<h1>trend</h1>\n", encoding="utf-8")
+            publish_reports_to_pages(
+                trend_report=trend_report,
+                db_path=Path("/Anki2/JarrettYe/collection.anki2"),
+                remote="origin",
+                repo_dir=source_repo,
+            )
+            files_with_trend = run_git(
+                [
+                    "--git-dir",
+                    str(remote_repo),
+                    "ls-tree",
+                    "-r",
+                    "--name-only",
+                    "reports/JarrettYe",
+                ],
+                root,
+            ).splitlines()
+            self.assertEqual(
+                files_with_trend,
+                [
+                    "index.html",
+                    "japanese_learning_all_time_trend.html",
+                    "lapis_mining_timeline_report.html",
+                    "lapis_source_report.html",
+                ],
+            )
+            index_with_trend = run_git(
+                [
+                    "--git-dir",
+                    str(remote_repo),
+                    "show",
+                    "reports/JarrettYe:index.html",
+                ],
+                root,
+            )
+            self.assertIn("Timeline report", index_with_trend)
+            self.assertIn("Source report", index_with_trend)
+            self.assertIn("Learning time trend", index_with_trend)
+
+            # Re-publishing mining reports alone must preserve the published trend chart.
+            source_report.write_text("<h1>source v2</h1>\n", encoding="utf-8")
+            publish_reports_to_pages(
+                source_report=source_report,
+                timeline_report=timeline_report,
+                db_path=Path("/Anki2/JarrettYe/collection.anki2"),
+                remote="origin",
+                repo_dir=source_repo,
+            )
+            files_after_mining_update = run_git(
+                [
+                    "--git-dir",
+                    str(remote_repo),
+                    "ls-tree",
+                    "-r",
+                    "--name-only",
+                    "reports/JarrettYe",
+                ],
+                root,
+            ).splitlines()
+            self.assertEqual(files_after_mining_update, files_with_trend)
 
 
 if __name__ == "__main__":
